@@ -74,8 +74,19 @@ class Layout:
                   (-t, 0, t, h), (w - t, 0, w + t, h)]
         return walls
 
-    def static_walls(self):
-        return list(self._walls)
+    def static_walls(self, exit_open=False):
+        walls = list(self._walls)
+        if exit_open:
+            half_wall = self.wall / 2
+            right_wall = (self.width - half_wall, 0, self.width + half_wall, self.height)
+            walls.remove(right_wall)
+            y = self.center(self.exit_room)[1]
+            half_door = self.door_w / 2
+            walls.extend([
+                (right_wall[0], 0, right_wall[2], y - half_door),
+                (right_wall[0], y + half_door, right_wall[2], self.height),
+            ])
+        return walls
 
     def door_rect(self, a, b):
         """Rectangle that seals the doorway between a and b."""

@@ -18,7 +18,7 @@ WASD to move, mouse to aim the flashlight (about 60 degrees), E to pick up a dig
 ## Rules
 - Three Angels hunt you in the dark along the shortest path through the room graph. They freeze while your flashlight beam hits them with a clear line of sight.
 - Digits are hidden in the corners of different rooms; press E next to one to pick it up. The exit code is the digits sorted by the room number where each was picked up (lowest first); digits from the same room keep their pickup order. Example: a 2 picked up in room 8, then a 5 and a 9 in room 4, gives 592.
-- Once all three digits are found, the Angels move 30% faster and the beam narrows. Press E at the exit to enter the code. A correct code starts the final blackout: the flashlight is off, the Angels move freely, and you must reach the exit before they catch you.
+- Once all three digits are found, the Angels move 30% faster and the beam narrows. Press E at the exit to enter the code. A correct code starts the final blackout: the flashlight is off, the Angels move freely, and the exit doorway opens. Move through the doorway and out of the maze before they catch you; entering the code alone does not win the game.
 - Chat commands (cooldowns are shared by all viewers):
 
 | Command | Effect | Cooldown |

@@ -99,12 +99,31 @@ def test_pickup_and_code_entry_flow(game):
     assert game.phase is Phase.FINAL and not game.light_possible()
 
 
-def test_final_blackout_then_escape(game):
+def test_final_blackout_requires_crossing_the_exit(game):
     far_angels(game)
-    ex, ey = game.layout.exit_point()
+    L = game.layout
+    ex, ey = L.exit_point()
     game.phase = Phase.FINAL
     game.player.x, game.player.y = ex - 20, ey
     game.update(0.01, (0, 0), 0.0)
+    assert game.phase is Phase.FINAL
+    game.update(0.5, (1, 0), 0.0)
+    assert game.phase is Phase.WON
+
+
+def test_exit_door_stays_blocked_until_final_blackout(game):
+    far_angels(game)
+    L = game.layout
+    exit_y = L.center(L.exit_room)[1]
+    game.player.x, game.player.y = L.width - 15, exit_y
+    for _ in range(60):
+        game.update(1 / 60, (1, 0), 0.0)
+    assert game.phase is Phase.PLAYING
+    assert game.player.x <= L.width - L.wall / 2 - game.cfg["player"]["radius"]
+    game.phase = Phase.FINAL
+    game.player.x = L.width - 15
+    for _ in range(60):
+        game.update(1 / 60, (1, 0), 0.0)
     assert game.phase is Phase.WON
 
 

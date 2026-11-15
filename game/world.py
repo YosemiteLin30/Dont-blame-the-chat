@@ -72,7 +72,7 @@ class Game:
 
     def walls(self):
         L = self.layout
-        walls = L.static_walls()
+        walls = L.static_walls(exit_open=self.phase is Phase.FINAL)
         for room in self.events.locked:
             walls += [L.door_rect(room, n) for n in L.neighbors(room)]
         return walls
@@ -132,8 +132,10 @@ class Game:
             self.code_entry = False
             return
         if self.phase is Phase.FINAL:
-            ex, ey = self.layout.exit_point()
-            if math.hypot(ex - self.player.x, ey - self.player.y) < self.cfg["exit"]["touch_dist"]:
+            radius = self.cfg["player"]["radius"]
+            exit_y = self.layout.center(self.layout.exit_room)[1]
+            if (self.player.x >= self.layout.width + radius
+                    and abs(self.player.y - exit_y) <= self.layout.door_w / 2 - radius):
                 self.phase = Phase.WON
 
     def _move_player(self, dt, move):
