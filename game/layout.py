@@ -1,4 +1,4 @@
-"""The 3x3 maze geometry: rooms are numbered 1..9 (left to right, top to bottom)."""
+"""Grid maze geometry: rooms are numbered 1..n*n (left to right, top to bottom)."""
 
 
 class Layout:

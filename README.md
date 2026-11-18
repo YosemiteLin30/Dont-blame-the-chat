@@ -1,6 +1,6 @@
 # Don't Blame the Chat, Blame the Game
 
-A 2D pixel-art horror puzzle. A streamer is trapped in a dark 3x3 maze and must find three digits to unlock the exit, while Twitch chat plays the enemy: viewers lock rooms, shuffle the maze and cut the lights.
+A 2D pixel-art horror puzzle. A streamer is trapped in a dark 4x4 maze and must find three digits to unlock the exit, while Twitch chat plays the enemy: viewers lock rooms, shuffle the maze and cut the lights.
 
 ## Run
 ```

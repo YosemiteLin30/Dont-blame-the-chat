@@ -13,5 +13,5 @@ async def run_sim_chat(bridge, rng=None):
         await asyncio.sleep(rng.uniform(2.0, 6.0))
         name = rng.choice(COMMANDS)
         user = rng.choice(VIEWERS)
-        text = f"!{name}" + (f" {rng.randint(1, 9)}" if name == "lock" and rng.random() < 0.5 else "")
+        text = f"!{name}" + (f" {rng.randint(1, 16)}" if name == "lock" and rng.random() < 0.5 else "")
         bridge.submit_text("sim", user, text)

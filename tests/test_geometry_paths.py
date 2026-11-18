@@ -39,3 +39,11 @@ def test_shortest_path_and_blocking(cfgs):
     assert shortest_path(L.neighbors, 1, 3, blocked={2}) == [1, 4, 5, 6, 3]
     assert shortest_path(L.neighbors, 1, 9, blocked={2, 4}) is None
     assert shortest_path(L.neighbors, 1, 2, blocked={2}) is None
+
+
+def test_real_layout_is_fully_connected():
+    from game.config import load
+    from game.pathfinding import shortest_path
+    L = Layout(load()[1])
+    for room in L.rooms:
+        assert shortest_path(L.neighbors, L.start_room, room, set()) is not None
