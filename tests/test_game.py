@@ -70,32 +70,21 @@ def test_touching_an_angel_loses(game):
     assert game.phase is Phase.LOST
 
 
-def test_code_is_sorted_by_room_then_collection_order(game):
-    game.collected = [(2, 8, 0), (5, 4, 1), (9, 4, 2)]
-    assert game.expected_code() == "592"             # the example from the design document
-
-
-def test_pickup_and_code_entry_flow(game):
+def test_pickup_and_automatic_exit_unlock(game):
     far_angels(game)
     L, p = game.layout, game.player
     ex, ey = L.exit_point()
     game.interact()
-    assert game.collected == [] and not game.code_entry
+    assert game.collected == []
     p.x, p.y = ex - 30, ey
     game.interact()
-    assert not game.code_entry and "code" in game.message          # not all digits yet
+    game.update(0.01, (0, 0), 0.0)
+    assert game.phase is Phase.PLAYING and "digits" in game.message
     game.digits = [Digit(1, 5, p.x, p.y), Digit(2, 6, p.x + 5, p.y), Digit(3, 6, p.x + 7, p.y)]
     for _ in range(3):
         game.interact()
     assert len(game.collected) == 3 and game.all_digits()
-    p.x, p.y = ex - 30, ey
-    game.interact()
-    assert game.code_entry
-    for ch in "000":
-        game.type_digit(ch)
-    assert game.phase is Phase.PLAYING and game.code_buffer == ""      # wrong code
-    for ch in game.expected_code():
-        game.type_digit(ch)
+    game.update(0.01, (0, 0), 0.0)
     assert game.phase is Phase.FINAL and not game.light_possible()
 
 
@@ -129,7 +118,7 @@ def test_exit_door_stays_blocked_until_final_blackout(game):
 
 def test_all_digits_speed_up_angels_and_narrow_the_beam(game):
     base_speed, base_beam = game.angel_speed(), game.beam_angle()
-    game.collected = [(1, 1, 0), (2, 2, 1), (3, 3, 2)]
+    game.collected = [1, 2, 3]
     assert math.isclose(game.angel_speed(), base_speed * 1.3)
     assert game.beam_angle() < base_beam
     game.events.trigger("speed")

@@ -49,16 +49,7 @@ def apply_commands(game, bridge, db, session):
 
 
 def handle_key(game, event):
-    if game.code_entry:
-        if event.key == pygame.K_ESCAPE:
-            game.cancel_entry()
-        elif event.key == pygame.K_BACKSPACE:
-            game.backspace()
-        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            game.submit_code()
-        elif event.unicode and event.unicode.isdigit():
-            game.type_digit(event.unicode)
-    elif event.key == pygame.K_e:
+    if event.key == pygame.K_e:
         game.interact()
 
 
@@ -95,7 +86,7 @@ def main(argv=None):
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_ESCAPE and not game.code_entry:
+                if event.key == pygame.K_ESCAPE:
                     running = False
                 elif event.key == pygame.K_r and not game.running():
                     bridge.restart()

@@ -71,11 +71,9 @@ def test_renderer_draws_every_phase(game, tmp_path):
     screen = pygame.display.set_mode((L.width, L.height + L.hud_h))
     r = Renderer(game, screen)
     game.events.trigger("lock")
-    game.collected = [(4, 2, 0)]
+    game.collected = [4]
     for phase in (Phase.PLAYING, Phase.FINAL, Phase.WON, Phase.LOST):
         game.phase = phase
-        game.code_entry = phase is Phase.PLAYING
-        game.code_buffer = "5"
         r.draw()
     assert screen.get_at((20, 20)) is not None
     pygame.image.save(screen, tmp_path / "frame.png")

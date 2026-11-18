@@ -141,7 +141,7 @@ class Renderer:
             box = pygame.Rect(20 + i * 52, y0 + 34, 44, 52)
             pygame.draw.rect(self.screen, (28, 24, 48), box)
             pygame.draw.rect(self.screen, (90, 80, 150), box, 2)
-            text = str(g.collected[i][0]) if i < len(g.collected) else "_"
+            text = str(g.collected[i]) if i < len(g.collected) else "_"
             self._text(self.big, text, box.center, ORANGE, center=True)
         here = g.player_room()
         for room in L.rooms:
@@ -171,17 +171,8 @@ class Renderer:
     def _draw_overlays(self):
         g, L = self.game, self.L
         cx, cy = L.width // 2, L.height // 2
-        if g.code_entry:
-            box = pygame.Rect(cx - 150, cy - 70, 300, 140)
-            pygame.draw.rect(self.screen, (12, 10, 24), box)
-            pygame.draw.rect(self.screen, ACCENT, box, 3)
-            self._text(self.font, "ENTER THE CODE (Esc to cancel)", (cx, cy - 46), TEXT, center=True)
-            shown = g.code_buffer.ljust(g.cfg["digits"]["count"], "_")
-            self._text(self.big, " ".join(shown), (cx, cy + 6), ORANGE, center=True)
-            self._text(self.small, "Digits sorted by the room number where you found them",
-                       (cx, cy + 50), DIM, center=True)
         if g.phase is Phase.FINAL:
-            self._text(self.font, "FINAL BLACKOUT - RUN TO THE EXIT", (cx, 18), RED, center=True)
+            self._text(self.font, "FINAL BLACKOUT - RUN THROUGH THE EXIT", (cx, 18), RED, center=True)
         if g.phase in (Phase.WON, Phase.LOST):
             veil = pygame.Surface((L.width, L.height), pygame.SRCALPHA)
             veil.fill((0, 0, 0, 170))

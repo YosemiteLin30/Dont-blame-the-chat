@@ -1,4 +1,4 @@
-"""Game rules (no graphics, no network): player, flashlight, angels, digits, code and win/lose."""
+"""Game rules (no graphics, no network): player, flashlight, angels, digits and win/lose."""
 import math
 import random
 from enum import Enum
@@ -11,7 +11,7 @@ from .layout import Layout
 
 class Phase(Enum):
     PLAYING = "playing"
-    FINAL = "final"        # code entered: no flashlight, run to the exit
+    FINAL = "final"        # exit unlocked: no flashlight, run through the exit
     WON = "won"
     LOST = "lost"
 
@@ -54,9 +54,7 @@ class Game:
             ox, oy = L.origin(room)
             fx, fy = self.rng.choice(L.digit_spawns)
             self.digits.append(Digit(value, room, ox + fx * L.rw, oy + fy * L.rh))
-        self.collected = []         # (value, room, order)
-        self.code_entry = False
-        self.code_buffer = ""
+        self.collected = []
         self.message = ""
         self.message_left = 0.0
 
@@ -105,11 +103,6 @@ class Game:
             speed *= a["speed_boost"]
         return speed
 
-    def expected_code(self):
-        """Digits sorted by room number; ties keep their collection order."""
-        ordered = sorted(self.collected, key=lambda c: (c[1], c[2]))
-        return "".join(str(c[0]) for c in ordered)
-
     # -- update -------------------------------------------------------------------
     def say(self, text, seconds=3.0):
         self.message, self.message_left = text, seconds
@@ -122,15 +115,18 @@ class Game:
         self.events.update(dt)
         if aim is not None:
             self.player.facing = aim
-        if not self.code_entry:
-            self._move_player(dt, move)
+        self._move_player(dt, move)
         for angel in self.angels:
             angel.update(self, dt)
         radius = self.cfg["angels"]["touch_dist"]
         if any(math.hypot(a.x - self.player.x, a.y - self.player.y) < radius for a in self.angels):
             self.phase = Phase.LOST
-            self.code_entry = False
             return
+        if self.phase is Phase.PLAYING and self.all_digits():
+            ex, ey = self.layout.exit_point()
+            if math.hypot(ex - self.player.x, ey - self.player.y) <= self.cfg["exit"]["interact_dist"]:
+                self.phase = Phase.FINAL
+                self.say("The digits unlock the door! Blackout! RUN!", 4.0)
         if self.phase is Phase.FINAL:
             radius = self.cfg["player"]["radius"]
             exit_y = self.layout.center(self.layout.exit_room)[1]
@@ -154,49 +150,21 @@ class Game:
 
     # -- interaction ----------------------------------------------------------------
     def interact(self):
-        """E key: pick up a nearby digit or start entering the code at the exit."""
-        if self.phase is not Phase.PLAYING or self.code_entry:
+        """E key: pick up a nearby digit."""
+        if self.phase is not Phase.PLAYING:
             return
         p = self.player
         for d in self.digits:
             if not d.taken and math.hypot(d.x - p.x, d.y - p.y) <= self.cfg["digits"]["pickup_dist"]:
                 d.taken = True
-                self.collected.append((d.value, self.player_room(), len(self.collected)))
+                self.collected.append(d.value)
                 self.say(f"Picked up a {d.value}")
                 if self.all_digits():
                     self.say("All digits found! The Angels are faster and your light is narrower.", 4.0)
                 return
         ex, ey = self.layout.exit_point()
-        if math.hypot(ex - p.x, ey - p.y) <= self.cfg["exit"]["interact_dist"]:
-            if self.all_digits():
-                self.code_entry, self.code_buffer = True, ""
-            else:
-                self.say("The door needs a 3-digit code.")
-
-    def type_digit(self, ch):
-        if self.code_entry and ch.isdigit() and len(self.code_buffer) < len(self.digits):
-            self.code_buffer += ch
-            if len(self.code_buffer) == len(self.digits):
-                self.submit_code()
-
-    def backspace(self):
-        self.code_buffer = self.code_buffer[:-1]
-
-    def cancel_entry(self):
-        self.code_entry, self.code_buffer = False, ""
-
-    def submit_code(self):
-        if not self.code_entry:
-            return False
-        ok = self.code_buffer == self.expected_code()
-        self.code_buffer = ""
-        if ok:
-            self.code_entry = False
-            self.phase = Phase.FINAL
-            self.say("Blackout! The door is open. RUN!", 4.0)
-        else:
-            self.say("Wrong code.")
-        return ok
+        if not self.all_digits() and math.hypot(ex - p.x, ey - p.y) <= self.cfg["exit"]["interact_dist"]:
+            self.say("Find all digits to unlock the exit.")
 
     # -- shuffle ----------------------------------------------------------------------
     def shuffle_rooms(self):

@@ -1,6 +1,6 @@
 # Don't Blame the Chat, Blame the Game
 
-A 2D pixel-art horror puzzle. A streamer is trapped in a dark 3x3 maze and must find three digits to work out the exit code, while Twitch chat plays the enemy: viewers lock rooms, shuffle the maze and cut the lights.
+A 2D pixel-art horror puzzle. A streamer is trapped in a dark 3x3 maze and must find three digits to unlock the exit, while Twitch chat plays the enemy: viewers lock rooms, shuffle the maze and cut the lights.
 
 ## Run
 ```
@@ -13,12 +13,12 @@ python main.py --channel yourchannel # read a real Twitch chat
 - Options: `--host --port --seed --db`.
 
 ## Controls
-WASD to move, mouse to aim the flashlight (about 60 degrees), E to pick up a digit or enter the code at the exit, R to restart, Esc to quit.
+WASD to move, mouse to aim the flashlight (about 60 degrees), E to pick up a nearby digit, R to restart, Esc to quit. After collecting all three digits, approach the exit to unlock it automatically.
 
 ## Rules
 - Three Angels hunt you in the dark along the shortest path through the room graph. They freeze while your flashlight beam hits them with a clear line of sight.
-- Digits are hidden in the corners of different rooms; press E next to one to pick it up. The exit code is the digits sorted by the room number where each was picked up (lowest first); digits from the same room keep their pickup order. Example: a 2 picked up in room 8, then a 5 and a 9 in room 4, gives 592.
-- Once all three digits are found, the Angels move 30% faster and the beam narrows. Press E at the exit to enter the code. A correct code starts the final blackout: the flashlight is off, the Angels move freely, and the exit doorway opens. Move through the doorway and out of the maze before they catch you; entering the code alone does not win the game.
+- Digits are hidden in the corners of different rooms; press E next to one to pick it up.
+- Once all three digits are found, the Angels move 30% faster and the beam narrows. Approach the exit to unlock it and start the final blackout automatically: the flashlight is off, the Angels move freely, and the exit doorway opens. Move through the doorway and out of the maze before they catch you.
 - Chat commands (cooldowns are shared by all viewers):
 
 | Command | Effect | Cooldown |
@@ -36,7 +36,7 @@ Where the design document is silent, these choices were made (change them in the
 ## Project structure
 | File | Contents |
 |---|---|
-| `game/world.py` | Game rules (player, flashlight, digits, code, win/lose); no graphics or network code |
+| `game/world.py` | Game rules (player, flashlight, digits, win/lose); no graphics or network code |
 | `game/angel.py` | Angel state machine: HUNT / FROZEN / BLOCKED |
 | `game/pathfinding.py` | Breadth-first shortest path over the room graph |
 | `game/events.py` | Chat events, cooldowns and durations |
