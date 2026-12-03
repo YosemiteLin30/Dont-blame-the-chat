@@ -65,7 +65,13 @@ def main(argv=None):
 
     cfg, layout_data = load()
     game = Game(cfg, layout_data, seed=args.seed)
-    bridge = GameBridge(cfg["chat"]["per_user_cooldown"])
+    chat_cfg = cfg["chat"]
+    bridge = GameBridge(
+        chat_cfg["per_user_cooldown"],
+        chat_cfg.get("global_cooldown", 0.0),
+        chat_cfg.get("repeat_limit", 0),
+        chat_cfg.get("repeat_window", 5.0),
+    )
     db = SessionDB(args.db)
     session = Session(db, game)
     threading.Thread(target=run_services, daemon=True, kwargs=dict(
@@ -78,7 +84,9 @@ def main(argv=None):
     pygame.display.set_caption("Don't Blame the Chat, Blame the Game")
     renderer = Renderer(game, screen)
     clock, last_snap, running = pygame.time.Clock(), 0.0, True
+    started = False
     print(f"Control panel: http://{args.host}:{args.port}/")
+    renderer.intro = True
 
     while running:
         dt = min(clock.tick(FPS) / 1000, 0.05)
@@ -88,10 +96,20 @@ def main(argv=None):
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     running = False
-                elif event.key == pygame.K_r and not game.running():
+                elif not started and event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    started = True
+                    renderer.intro = False
+                elif started and event.key == pygame.K_r and not game.running():
                     bridge.restart()
                 else:
-                    handle_key(game, event)
+                    if started:
+                        handle_key(game, event)
+        if not started:
+            bridge.drain_commands()
+            bridge.drain_controls()
+            renderer.draw()
+            pygame.display.flip()
+            continue
         if "restart" in bridge.drain_controls():
             game.reset()
             session = Session(db, game)

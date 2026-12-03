@@ -29,6 +29,20 @@ def test_bridge_per_user_cooldown_and_panel_bypass():
     assert names == ["lock", "shuffle", "speed", "speed"] and b.drain_commands() == []
 
 
+def test_bridge_normalizes_users_and_limits_global_chat_and_repeats():
+    b = GameBridge(per_user_cooldown=3, global_cooldown=60, repeat_limit=2, repeat_window=5)
+    assert handle_message(b, "Ann", "!lock")
+    assert not handle_message(b, "ann", "!shuffle")
+    assert not handle_message(b, "Bob", "!shuffle")
+    assert not handle_message(b, "Ann", "!lock")
+
+    c = GameBridge(per_user_cooldown=0, global_cooldown=0, repeat_limit=2, repeat_window=60)
+    assert handle_message(c, "ann", "!lock")
+    assert handle_message(c, "ann", "!lock")
+    assert not handle_message(c, "ann", "!lock")
+    assert handle_message(c, "bob", "!lock")
+
+
 def test_twitch_bot_can_be_built_without_connecting():
     bot = make_bot("oauth:dummy", "somechannel", GameBridge())
     assert bot is not None

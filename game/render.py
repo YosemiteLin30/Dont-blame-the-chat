@@ -24,6 +24,7 @@ class Renderer:
         self.font = pygame.font.Font(None, 22)
         self.small = pygame.font.Font(None, 18)
         self.big = pygame.font.Font(None, 56)
+        self.intro = False
         self.dark = pygame.Surface((self.L.width, self.L.height), pygame.SRCALPHA)
         self.floor = self._build_floor()
 
@@ -38,6 +39,9 @@ class Renderer:
     def draw(self):
         g = self.game
         self.screen.fill((8, 7, 14))
+        if self.intro:
+            self._draw_intro()
+            return
         self.screen.blit(self.floor, (0, 0))
         self._draw_rooms()
         self._draw_walls()
@@ -56,6 +60,33 @@ class Renderer:
         img = font.render(text, True, color)
         rect = img.get_rect(center=pos) if center else img.get_rect(topleft=pos)
         self.screen.blit(img, rect)
+
+    def _draw_intro(self):
+        cx, cy = self.L.width // 2, self.L.height // 2
+        veil = pygame.Surface((self.L.width, self.L.height), pygame.SRCALPHA)
+        veil.fill((8, 7, 14, 245))
+        self.screen.blit(veil, (0, 0))
+        pygame.draw.rect(self.screen, (16, 14, 28), (90, cy - 210, self.L.width - 180, 390))
+        pygame.draw.rect(self.screen, ACCENT, (90, cy - 210, self.L.width - 180, 390), 3)
+        self._text(self.big, "HOW TO PLAY", (cx, cy - 175), ACCENT, center=True)
+        lines = (
+            ("1", "Find and collect 3 digits with E."),
+            ("2", "WASD moves. Mouse aims the flashlight."),
+            ("3", "Angels freeze in your light, but hunt in the dark."),
+            ("4", "After all digits are found, reach the exit and run out."),
+            ("CHAT", "Twitch chat can sabotage you with !lock, !shuffle,"),
+            ("", "!blackout, !chaos and !speed."),
+        )
+        for i, (label, text) in enumerate(lines):
+            y = cy - 125 + i * 44
+            color = ORANGE if label.isdigit() else ACCENT
+            if label:
+                self._text(self.font, f"{label}. " if label.isdigit() else f"{label}: ", (130, y), color)
+                text_x = 160 if label.isdigit() else 190
+            else:
+                text_x = 190
+            self._text(self.font, text, (text_x, y), TEXT)
+        self._text(self.font, "Press ENTER or SPACE to start", (cx, cy + 155), GREEN, center=True)
 
     # -- world ----------------------------------------------------------------------
     def _draw_rooms(self):

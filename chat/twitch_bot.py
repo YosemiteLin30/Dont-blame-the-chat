@@ -9,6 +9,8 @@ def handle_message(bridge, author, content):
 def make_bot(token, channel, bridge):
     from twitchio.ext import commands
 
+    channel = str(channel).strip().lstrip("#")
+
     class ChatBot(commands.Bot):
         def __init__(self):
             super().__init__(token=token, prefix="!", initial_channels=[channel])
@@ -17,8 +19,12 @@ def make_bot(token, channel, bridge):
             print(f"Twitch: connected as {self.nick}, listening to #{channel}")
 
         async def event_message(self, message):
+            await super().event_message(message)
             if message.echo or message.author is None:
                 return
-            handle_message(bridge, message.author.name, message.content)
+            author = getattr(message.author, "name", None)
+            content = getattr(message, "content", "")
+            if author:
+                handle_message(bridge, author, content)
 
     return ChatBot()

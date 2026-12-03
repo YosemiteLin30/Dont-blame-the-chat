@@ -8,11 +8,17 @@ from chat.commands import parse_chat
 
 
 class GameBridge:
-    def __init__(self, per_user_cooldown=3.0):
+    def __init__(self, per_user_cooldown=3.0, global_cooldown=0.0,
+                 repeat_limit=0, repeat_window=5.0):
         self.commands = queue.Queue()        # (source, user, name, arg)
         self.controls = queue.Queue()        # "restart"
         self.per_user_cooldown = per_user_cooldown
+        self.global_cooldown = global_cooldown
+        self.repeat_limit = repeat_limit
+        self.repeat_window = repeat_window
         self._last_by_user = {}
+        self._last_chat_at = -1e9
+        self._recent_by_user = {}
         self._lock = threading.Lock()
         self._snapshot = {"phase": "starting"}
         self.log = deque(maxlen=40)
@@ -28,9 +34,27 @@ class GameBridge:
     def submit(self, source, user, name, arg=None):
         now = time.monotonic()
         if source != "panel":
-            if now - self._last_by_user.get(user, -1e9) < self.per_user_cooldown:
-                return False
-            self._last_by_user[user] = now
+            identity = str(user).strip().lower()
+            key = f"{source}:{identity}"
+            with self._lock:
+                if now - self._last_by_user.get(key, -1e9) < self.per_user_cooldown:
+                    return False
+                if now - self._last_chat_at < self.global_cooldown:
+                    return False
+
+                if self.repeat_limit > 0:
+                    signature = (name, arg)
+                    recent = self._recent_by_user.setdefault(key, deque())
+                    cutoff = now - self.repeat_window
+                    while recent and recent[0][0] < cutoff:
+                        recent.popleft()
+                    matching = sum(1 for _, old_signature in recent if old_signature == signature)
+                    if matching >= self.repeat_limit:
+                        return False
+                    recent.append((now, signature))
+
+                self._last_by_user[key] = now
+                self._last_chat_at = now
         self.commands.put((source, user, name, arg))
         return True
 

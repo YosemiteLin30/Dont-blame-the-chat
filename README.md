@@ -15,6 +15,8 @@ python main.py --channel yourchannel # read a real Twitch chat
 ## Controls
 WASD to move, mouse to aim the flashlight (about 60 degrees), E to pick up a nearby digit, R to restart, Esc to quit. After collecting all three digits, approach the exit to unlock it automatically.
 
+When the game opens, a short “How to Play” screen appears. Press Enter or Space to start.
+
 ## Rules
 - Three Angels hunt you in the dark along the shortest path through the room graph. They freeze while your flashlight beam hits them with a clear line of sight.
 - Digits are hidden in the corners of different rooms; press E next to one to pick it up.

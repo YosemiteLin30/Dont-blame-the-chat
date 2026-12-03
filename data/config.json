@@ -11,5 +11,10 @@
     "chaos":    {"cooldown": 30, "duration": 3},
     "speed":    {"cooldown": 20, "duration": 8}
   },
-  "chat": {"per_user_cooldown": 3}
+  "chat": {
+    "per_user_cooldown": 3,
+    "global_cooldown": 1,
+    "repeat_limit": 2,
+    "repeat_window": 5
+  }
 }
