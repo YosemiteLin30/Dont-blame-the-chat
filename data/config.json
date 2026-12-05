@@ -7,10 +7,13 @@
   "events": {
     "lock":     {"cooldown": 10, "duration": 2},
     "shuffle":  {"cooldown": 20, "duration": 3},
+    "swap":     {"cooldown": 10},
+    "move":     {"cooldown": 15, "max_uses": 3},
     "blackout": {"cooldown": 5,  "duration": 3},
     "chaos":    {"cooldown": 30, "duration": 3},
     "speed":    {"cooldown": 20, "duration": 8}
   },
+  "viewer": {"reveal_interval": 5, "reveal_duration": 2},
   "chat": {
     "per_user_cooldown": 3,
     "global_cooldown": 1,

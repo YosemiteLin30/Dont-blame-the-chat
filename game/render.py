@@ -13,7 +13,10 @@ FLOOR_A, FLOOR_B = (54, 47, 68), (62, 54, 78)
 WALL, WALL_LINE = (122, 98, 102), (82, 64, 70)
 ACCENT, TEXT, DIM = (167, 139, 250), (225, 222, 255), (140, 134, 180)
 ORANGE, RED, GREEN = (232, 150, 70), (230, 80, 90), (110, 231, 168)
-COMMAND_HELP = {"lock": "Lock a room for 2s", "shuffle": "Shuffle the rooms", "blackout": "Light out for 3s",
+COMMAND_SYNTAX = {"lock": "!lock [n]", "shuffle": "!shuffle", "swap": "!swap A B", "move": "!move B",
+                  "blackout": "!blackout", "chaos": "!chaos", "speed": "!speed"}
+COMMAND_HELP = {"lock": "Lock a room for 2s", "shuffle": "Shuffle all rooms", "swap": "Swap two rooms",
+                "move": "Move a key to room B", "blackout": "Light out for 3s",
                 "chaos": "Shuffle + blackout", "speed": "Angels 30% faster"}
 
 
@@ -25,6 +28,7 @@ class Renderer:
         self.small = pygame.font.Font(None, 18)
         self.big = pygame.font.Font(None, 56)
         self.intro = False
+        self.hud_layout = {}        # rects drawn in the last HUD frame (used by tests)
         self.dark = pygame.Surface((self.L.width, self.L.height), pygame.SRCALPHA)
         self.floor = self._build_floor()
 
@@ -74,8 +78,8 @@ class Renderer:
             ("2", "WASD moves. Mouse aims the flashlight."),
             ("3", "Angels freeze in your light, but hunt in the dark."),
             ("4", "After all digits are found, reach the exit and run out."),
-            ("CHAT", "Twitch chat can sabotage you with !lock, !shuffle,"),
-            ("", "!blackout, !chaos and !speed."),
+            ("CHAT", "Twitch chat can sabotage you with !lock, !shuffle, !swap,"),
+            ("", "!move, !blackout, !chaos and !speed. Your room can move too!"),
         )
         for i, (label, text) in enumerate(lines):
             y = cy - 125 + i * 44
@@ -136,7 +140,7 @@ class Renderer:
         g, p = self.game, self.game.player
         rng = g.cfg["flashlight"]["range"] * scale
         half = g.beam_angle() / 2
-        walls = g.walls()
+        walls = g.light_walls()        # a seal the player is stuck in does not block the beam
         pts = [(p.x, p.y)]
         for i in range(rays + 1):
             ang = p.facing - half + (2 * half) * i / rays
@@ -166,8 +170,11 @@ class Renderer:
         g, L = self.game, self.L
         y0, h = L.height, L.hud_h
         pygame.draw.rect(self.screen, (8, 7, 14), (0, y0, L.width, h))
+        layout = {"hud": pygame.Rect(0, y0, L.width, h)}
         # digits and mini map
-        self._panel((8, y0 + 6, 292, h - 12), "DIGITS / ROOM")
+        digits_panel = pygame.Rect(8, y0 + 6, 292, h - 12)
+        self._panel(digits_panel, "DIGITS / ROOM")
+        layout["digits_panel"] = digits_panel
         for i in range(g.cfg["digits"]["count"]):
             box = pygame.Rect(20 + i * 52, y0 + 34, 44, 52)
             pygame.draw.rect(self.screen, (28, 24, 48), box)
@@ -175,28 +182,50 @@ class Renderer:
             text = str(g.collected[i]) if i < len(g.collected) else "_"
             self._text(self.big, text, box.center, ORANGE, center=True)
         here = g.player_room()
+        area = pygame.Rect(184, y0 + 26, digits_panel.right - 8 - 184, digits_panel.bottom - 6 - (y0 + 26))
+        cw, ch = area.w // L.n, area.h // L.n
+        cells = []
         for room in L.rooms:
-            col, row = (room - 1) % 3, (room - 1) // 3
-            cell = pygame.Rect(196 + col * 30, y0 + 26 + row * 25, 28, 23)
-            pygame.draw.rect(self.screen, (70, 56, 160) if room == here else (26, 22, 44), cell)
+            col, row = (room - 1) % L.n, (room - 1) // L.n
+            cell = pygame.Rect(area.x + col * cw, area.y + row * ch, cw - 2, ch - 2)
+            locked = room in g.events.locked
+            fill = (70, 56, 160) if room == here else (90, 30, 40) if locked else (26, 22, 44)
+            pygame.draw.rect(self.screen, fill, cell)
             pygame.draw.rect(self.screen, (90, 80, 150), cell, 1)
             self._text(self.small, str(room), cell.center, TEXT if room == here else DIM, center=True)
+            cells.append(cell)
+        layout["minimap"] = cells
         # chat commands
-        self._panel((308, y0 + 6, 350, h - 12), "CHAT CAN")
+        cmd_panel = pygame.Rect(308, y0 + 6, 350, h - 12)
+        self._panel(cmd_panel, "CHAT CAN")
+        layout["commands_panel"] = cmd_panel
+        rows = []
+        ev = g.events
         for i, name in enumerate(COMMANDS):
-            cd = g.events.cooldown[name]
+            cd = ev.cooldown[name]
             line_y = y0 + 26 + i * 16
-            self._text(self.small, f"!{name}", (320, line_y), TEXT)
-            self._text(self.small, COMMAND_HELP[name], (400, line_y), DIM)
-            self._text(self.small, "ready" if cd <= 0 else f"{cd:.0f}s", (610, line_y), GREEN if cd <= 0 else RED)
+            help_text = COMMAND_HELP[name]
+            if name == "move":
+                help_text += f" ({ev.move_uses_left}/{ev.move_max_uses} left)"
+            self._text(self.small, COMMAND_SYNTAX[name], (320, line_y), TEXT)
+            self._text(self.small, help_text, (400, line_y), DIM)
+            if name == "move" and ev.move_uses_left <= 0:
+                status, color = "used", RED
+            else:
+                status, color = ("ready", GREEN) if cd <= 0 else (f"{cd:.0f}s", RED)
+            self._text(self.small, status, (612, line_y), color)
+            rows.append(pygame.Rect(320, line_y, 330, self.small.get_linesize()))
+        layout["commands"] = rows
         # effects and message
-        self._panel((666, y0 + 6, 286, h - 12), "ACTIVE EFFECTS")
-        effects = g.events.active() or [("none", 0)]
-        for i, (name, left) in enumerate(effects[:3]):
+        fx_panel = pygame.Rect(666, y0 + 6, L.width - 674, h - 12)
+        self._panel(fx_panel, "ACTIVE EFFECTS")
+        effects = ev.active() or [("none", 0)]
+        for i, (name, left) in enumerate(effects[:4]):
             label = name if left <= 0 else f"{name}  0:{int(math.ceil(left)):02d}"
             self._text(self.font, label, (678, y0 + 28 + i * 20), RED if left > 0 else DIM)
         if g.message_left > 0:
-            self._text(self.small, g.message[:44], (678, y0 + 90), TEXT)
+            self._text(self.small, g.message[:44], (678, fx_panel.bottom - 20), TEXT)
+        self.hud_layout = layout
 
     # -- overlays -------------------------------------------------------------------------------
     def _draw_overlays(self):

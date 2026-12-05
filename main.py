@@ -4,6 +4,8 @@
   python main.py --channel mychannel   # also read Twitch chat (needs TWITCH_TOKEN=oauth:...)
   python main.py --sim-chat            # fake chat commands for testing without Twitch
 
+Stream page for OBS (never shows the player's position): http://127.0.0.1:8000/viewer
+
 Controls: WASD move, mouse aims the flashlight, E interact / pick up, R restart, Esc quit.
 """
 import argparse
@@ -14,6 +16,7 @@ from pathlib import Path
 
 import pygame
 
+from chat.commands import format_command
 from game.config import DATA_DIR, load
 from game.db import SessionDB
 from game.render import Renderer
@@ -23,6 +26,7 @@ from server.services import run_services
 
 FPS = 60
 SNAPSHOT_EVERY = 0.2
+VIEWER_EVERY = 0.1      # viewer_snapshot() for the stream page, ~10 Hz
 
 
 class Session:
@@ -43,7 +47,7 @@ def apply_commands(game, bridge, db, session):
     for source, user, name, arg in bridge.drain_commands():
         ok, msg = game.events.trigger(name, arg)
         db.log_event(session.id, source, user, name, ok, msg)
-        bridge.add_log(f"{user}: !{name} -> {msg}", ok)
+        bridge.add_log(f"{user}: {format_command(name, arg)} -> {msg}", ok)
         if ok:
             game.say(f"{user}: {msg}", 2.5)
 
@@ -76,16 +80,17 @@ def main(argv=None):
     session = Session(db, game)
     threading.Thread(target=run_services, daemon=True, kwargs=dict(
         bridge=bridge, host=args.host, port=args.port, db_path=args.db,
-        channel=args.channel, sim_chat=args.sim_chat)).start()
+        channel=args.channel, sim_chat=args.sim_chat, n_rooms=len(game.layout.rooms))).start()
 
     pygame.init()
     L = game.layout
     screen = pygame.display.set_mode((L.width, L.height + L.hud_h))
     pygame.display.set_caption("Don't Blame the Chat, Blame the Game")
     renderer = Renderer(game, screen)
-    clock, last_snap, running = pygame.time.Clock(), 0.0, True
+    clock, last_snap, last_viewer, running = pygame.time.Clock(), 0.0, 0.0, True
     started = False
-    print(f"Control panel: http://{args.host}:{args.port}/")
+    print(f"Control panel (streamer only): http://{args.host}:{args.port}/")
+    print(f"Stream page (OBS Browser Source): http://{args.host}:{args.port}/viewer")
     renderer.intro = True
 
     while running:
@@ -107,6 +112,9 @@ def main(argv=None):
         if not started:
             bridge.drain_commands()
             bridge.drain_controls()
+            if time.monotonic() - last_viewer > VIEWER_EVERY:
+                bridge.set_viewer_snapshot(game.viewer_snapshot(intro=True))
+                last_viewer = time.monotonic()
             renderer.draw()
             pygame.display.flip()
             continue
@@ -128,6 +136,9 @@ def main(argv=None):
         if time.monotonic() - last_snap > SNAPSHOT_EVERY:
             bridge.set_snapshot(game.snapshot())
             last_snap = time.monotonic()
+        if time.monotonic() - last_viewer > VIEWER_EVERY:
+            bridge.set_viewer_snapshot(game.viewer_snapshot())
+            last_viewer = time.monotonic()
     session.close_if_over()
     db.close()
     pygame.quit()

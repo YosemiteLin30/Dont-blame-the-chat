@@ -21,6 +21,7 @@ class GameBridge:
         self._recent_by_user = {}
         self._lock = threading.Lock()
         self._snapshot = {"phase": "starting"}
+        self._viewer = {"phase": "starting"}      # public stream data, kept apart from the panel state
         self.log = deque(maxlen=40)
 
     # -- from chat / panel ------------------------------------------------------
@@ -32,6 +33,8 @@ class GameBridge:
         return self.submit(source, user, *parsed)
 
     def submit(self, source, user, name, arg=None):
+        if isinstance(arg, list):               # JSON gives lists; keep args hashable and comparable
+            arg = tuple(arg)
         now = time.monotonic()
         if source != "panel":
             identity = str(user).strip().lower()
@@ -82,6 +85,10 @@ class GameBridge:
         with self._lock:
             self._snapshot = snap
 
+    def set_viewer_snapshot(self, snap):
+        with self._lock:
+            self._viewer = snap
+
     def add_log(self, text, accepted=True):
         with self._lock:
             self.log.appendleft({"t": time.strftime("%H:%M:%S"), "text": text, "ok": accepted})
@@ -90,3 +97,8 @@ class GameBridge:
     def state(self):
         with self._lock:
             return dict(self._snapshot, log=list(self.log)[:15])
+
+    def viewer_state(self):
+        """Only the game's viewer_snapshot(): no log, no player position."""
+        with self._lock:
+            return dict(self._viewer)
