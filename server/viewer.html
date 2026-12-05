@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stream View - Don't Blame the Chat</title>
+<style>
+  :root { --bg:#0e0c18; --card:#171428; --line:#2d2850; --text:#e2deff; --dim:#8f89bd; --acc:#a78bfa;
+          --ok:#6ee7a8; --bad:#fb7185; --warn:#facc15; --key:#e8964a; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; }
+  body { color:var(--text); font:16px/1.35 ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+  /* fixed 1280x720 stage for OBS; scaled to fit when opened in a normal browser window */
+  #stage { position:absolute; left:0; top:0; width:1280px; height:720px; display:flex; transform-origin:0 0; background:var(--bg); }
+  #map { display:block; width:880px; height:720px; }
+  aside { width:400px; height:720px; padding:14px 18px 10px 4px; display:flex; flex-direction:column; gap:10px; }
+  h1 { margin:0; font-size:22px; letter-spacing:.08em; color:var(--acc); }
+  .sub { color:var(--dim); font-size:13px; margin-top:2px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .stats { display:flex; justify-content:space-between; font-size:15px; }
+  .stats b { font-size:20px; }
+  #reveal { text-align:center; font-size:17px; padding:12px; transition:background .2s, border-color .2s; }
+  #reveal.on { background:#3a3108; border-color:var(--warn); color:var(--warn); font-size:22px; font-weight:bold; }
+  h2 { margin:0 0 6px; font-size:12px; color:var(--acc); letter-spacing:.12em; text-transform:uppercase; }
+  table { width:100%; border-collapse:collapse; }
+  td { padding:0; vertical-align:top; }
+  td.syn { font-weight:bold; white-space:nowrap; padding-top:5px; color:var(--text); font-size:17px; }
+  td.desc { color:var(--dim); font-size:13px; padding-bottom:4px; border-bottom:1px solid #221e40; }
+  td.st { text-align:right; white-space:nowrap; font-size:14px; font-weight:bold; padding-top:6px; }
+  .ready { color:var(--ok); } .cool { color:var(--bad); } .used { color:#6b6790; }
+  #effects { font-size:14px; min-height:20px; }
+  #effects span { display:inline-block; margin:0 6px 4px 0; padding:2px 8px; border-radius:10px; background:#3a1622; color:var(--bad); }
+  #conn { color:var(--dim); }
+</style></head>
+<body>
+<div id="stage">
+  <canvas id="map" width="880" height="720" aria-label="Maze map"></canvas>
+  <aside>
+    <div><h1>DON'T BLAME THE CHAT</h1><div class="sub">Chat vs. the streamer &middot; <span id="conn">connecting...</span></div></div>
+    <div class="card stats"><span>Time <b id="time">0:00</b></span><span>Keys <b id="keys">0/3</b></span></div>
+    <div id="reveal" class="card">Waiting for the round...</div>
+    <div class="card"><h2>Chat commands</h2><table id="cmds"></table></div>
+    <div class="card"><h2>Active effects</h2><div id="effects"></div></div>
+  </aside>
+</div>
+<script>
+"use strict";
+const COMMANDS = [
+  ["lock", "!lock [n]", "Seal room n for 2s (no n = random room)"],
+  ["swap", "!swap A B", "Swap everything in rooms A and B"],
+  ["move", "!move B", "Teleport a key to room B (3 per round)"],
+  ["shuffle", "!shuffle", "Shuffle the contents of all rooms"],
+  ["chaos", "!chaos", "Blackout + shuffle"],
+  ["blackout", "!blackout", "Flashlight off for 3s"],
+  ["speed", "!speed", "Angels 30% faster for 8s"],
+];
+const ANGEL_COLOR = { hunt: "#fb7185", frozen: "#93c5fd", blocked: "#8b8aa0" };
+const $ = id => document.getElementById(id);
+const canvas = $("map"), ctx = canvas.getContext("2d");
+let snap = null, lastSnapAt = 0, snapInterval = 100;
+const angelAnim = new Map();   // id -> {fx, fy, tx, ty, t0}
+
+// -- table ---------------------------------------------------------------------------
+COMMANDS.forEach(([name, syntax, desc]) => {
+  const head = document.createElement("tr"), sub = document.createElement("tr");
+  head.innerHTML = '<td class="syn"></td><td class="st"></td>';
+  sub.innerHTML = '<td class="desc" colspan="2"></td>';
+  head.children[0].textContent = syntax; sub.children[0].textContent = desc;
+  head.children[1].id = "st-" + name;
+  $("cmds").append(head, sub);
+});
+
+function fit() {
+  const s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+  $("stage").style.transform = s < 0.999 || s > 1.001 ? "scale(" + s + ")" : "";
+}
+window.addEventListener("resize", fit); fit();
+
+function clock(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+}
+
+function renderSide(s) {
+  $("time").textContent = clock(s.elapsed);
+  $("keys").textContent = (s.digits_found ?? 0) + "/" + (s.digits_total ?? 3);
+  const rv = $("reveal");
+  if (s.phase === "won") { rv.className = "card"; rv.textContent = "The streamer escaped!"; }
+  else if (s.phase === "lost") { rv.className = "card"; rv.textContent = "The Angels got them. Chat wins!"; }
+  else if (s.player_reveal != null) { rv.className = "card on"; rv.textContent = "STREAMER SPOTTED IN ROOM " + s.player_reveal; }
+  else if (s.reveal_in != null) { rv.className = "card"; rv.textContent = "Next sighting in " + Math.ceil(s.reveal_in) + "s"; }
+  else { rv.className = "card"; rv.textContent = "Waiting for the round..."; }
+  const cds = s.cooldowns || {};
+  COMMANDS.forEach(([name]) => {
+    const st = $("st-" + name);
+    const cd = cds[name] || 0;
+    let text, cls;
+    if (name === "move" && s.move_uses_left === 0) { text = "used up"; cls = "used"; }
+    else if (cd > 0) { text = Math.ceil(cd) + "s"; cls = "cool"; }
+    else { text = "READY"; cls = "ready"; }
+    if (name === "move" && s.move_uses_left != null && s.move_uses_left > 0) text += " · " + s.move_uses_left + "/" + (s.move_max_uses ?? 3) + " left";
+    st.textContent = text; st.className = "st " + cls;
+  });
+  const fx = $("effects");
+  fx.replaceChildren(...(s.effects || []).map(e => {
+    const span = document.createElement("span"); span.textContent = e.name + " " + Math.ceil(e.left) + "s"; return span;
+  }));
+  if (!fx.children.length) fx.textContent = "none";
+}
+
+function onSnapshot(s) {
+  const now = performance.now();
+  if (lastSnapAt) snapInterval = Math.min(400, Math.max(50, 0.7 * snapInterval + 0.3 * (now - lastSnapAt)));
+  lastSnapAt = now;
+  const seen = new Set();
+  (s.angels || []).forEach(a => {
+    seen.add(a.id);
+    const cur = angelPos(a.id, now);
+    const jump = !cur || Math.hypot(a.x - cur.x, a.y - cur.y) > 0.08;   // shuffle / swap teleport: no glide
+    angelAnim.set(a.id, jump ? { fx: a.x, fy: a.y, tx: a.x, ty: a.y, t0: now }
+                             : { fx: cur.x, fy: cur.y, tx: a.x, ty: a.y, t0: now });
+  });
+  for (const id of [...angelAnim.keys()]) if (!seen.has(id)) angelAnim.delete(id);
+  snap = s;
+  renderSide(s);
+}
+
+function angelPos(id, now) {
+  const a = angelAnim.get(id);
+  if (!a) return null;
+  const t = Math.min(1, (now - a.t0) / snapInterval);
+  return { x: a.fx + (a.tx - a.fx) * t, y: a.fy + (a.ty - a.fy) * t };
+}
+
+// -- map -------------------------------------------------------------------------------
+function geometry(s) {
+  const aspect = s.aspect || 1.48, pad = 26, top = 20, legend = 44;
+  let w = canvas.width - pad * 2, h = w / aspect;
+  const maxH = canvas.height - top - legend - pad;
+  if (h > maxH) { h = maxH; w = h * aspect; }
+  return { x: (canvas.width - w) / 2, y: top + (maxH - h) / 2, w, h, n: s.n || 4 };
+}
+
+function roomRect(g, room) {
+  const i = room - 1, cw = g.w / g.n, ch = g.h / g.n;
+  return { x: g.x + (i % g.n) * cw, y: g.y + Math.floor(i / g.n) * ch, w: cw, h: ch };
+}
+
+function drawKey(x, y, r) {
+  ctx.save();
+  ctx.fillStyle = "#e8964a"; ctx.strokeStyle = "#1a1020"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x - r * 0.5, y, r * 0.55, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillRect(x - r * 0.1, y - r * 0.16, r * 1.2, r * 0.32);
+  ctx.fillRect(x + r * 0.6, y, r * 0.18, r * 0.45);
+  ctx.fillRect(x + r * 0.85, y, r * 0.18, r * 0.35);
+  ctx.fillStyle = "#1a1020"; ctx.beginPath(); ctx.arc(x - r * 0.5, y, r * 0.2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawAngel(x, y, r, a) {
+  const color = ANGEL_COLOR[a.state] || "#ccc";
+  ctx.save();
+  if (a.state === "hunt") { ctx.shadowColor = color; ctx.shadowBlur = 14; }
+  ctx.fillStyle = color; ctx.strokeStyle = "#0b0a12"; ctx.lineWidth = 2;
+  ctx.beginPath();                                  // wings
+  ctx.moveTo(x - r * 1.5, y - r * 0.2); ctx.lineTo(x, y + r * 0.2); ctx.lineTo(x + r * 1.5, y - r * 0.2);
+  ctx.lineTo(x + r * 0.6, y + r * 0.9); ctx.lineTo(x - r * 0.6, y + r * 0.9); ctx.closePath();
+  ctx.globalAlpha = 0.55; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#0b0a12"; ctx.font = "bold " + Math.round(r * 1.1) + "px ui-monospace, monospace";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(a.id), x, y + 1);
+  ctx.restore();
+}
+
+function drawLegend(g) {
+  const y = g.y + g.h + 30;
+  ctx.save();
+  ctx.font = "14px ui-monospace, monospace"; ctx.textBaseline = "middle"; ctx.textAlign = "left";
+  let x = g.x;
+  const item = (draw, label) => { draw(x + 10, y); ctx.fillStyle = "#8f89bd"; ctx.fillText(label, x + 26, y); x += 34 + ctx.measureText(label).width; };
+  item((cx, cy) => drawAngel(cx, cy, 8, { id: "", state: "hunt" }), "hunting");
+  item((cx, cy) => drawAngel(cx, cy, 8, { id: "", state: "frozen" }), "frozen (in the light)");
+  item((cx, cy) => drawAngel(cx, cy, 8, { id: "", state: "blocked" }), "blocked");
+  item((cx, cy) => drawKey(cx, cy, 10), "key");
+  item((cx, cy) => { ctx.fillStyle = "rgba(230,80,90,.5)"; ctx.fillRect(cx - 8, cy - 8, 16, 16); }, "locked");
+  item((cx, cy) => { ctx.strokeStyle = "#facc15"; ctx.lineWidth = 3; ctx.strokeRect(cx - 7, cy - 7, 14, 14); }, "streamer seen");
+  ctx.restore();
+}
+
+function draw() {
+  const now = performance.now();
+  ctx.fillStyle = "#0e0c18"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const s = snap;
+  if (!s || s.phase === "starting" || !s.n) {
+    banner("Connecting to the game...", "#8f89bd"); requestAnimationFrame(draw); return;
+  }
+  const g = geometry(s);
+  const locked = new Map((s.locked || []).map(l => [l.room, l.left]));
+  const reveal = s.player_reveal;
+  const pulse = 0.5 + 0.5 * Math.sin(now / 160);
+  for (let room = 1; room <= g.n * g.n; room++) {
+    const r = roomRect(g, room);
+    ctx.fillStyle = (Math.floor((room - 1) / g.n) + (room - 1) % g.n) % 2 ? "#221d33" : "#1d1930";
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    if (locked.has(room)) { ctx.fillStyle = "rgba(230,80,90,0.32)"; ctx.fillRect(r.x, r.y, r.w, r.h); }
+    if (room === reveal) { ctx.fillStyle = "rgba(250,204,21," + (0.18 + 0.17 * pulse) + ")"; ctx.fillRect(r.x, r.y, r.w, r.h); }
+    ctx.save();
+    ctx.font = "bold " + Math.round(Math.min(r.w, r.h) * 0.42) + "px ui-monospace, Menlo, monospace";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = room === reveal ? "rgba(250,204,21,0.95)" : "rgba(226,222,255,0.42)";
+    ctx.fillText(String(room), r.x + r.w / 2, r.y + r.h / 2 + 2);
+    ctx.restore();
+  }
+  drawWalls(g, s);
+  // locked timers and reveal frame on top of the walls
+  locked.forEach((left, room) => {
+    const r = roomRect(g, room);
+    ctx.strokeStyle = "#e6505a"; ctx.lineWidth = 4; ctx.strokeRect(r.x + 4, r.y + 4, r.w - 8, r.h - 8);
+    pill(r.x + r.w / 2, r.y + 18, "LOCKED " + left.toFixed(1) + "s", "#e6505a", "#fff");
+  });
+  if (reveal != null) {
+    const r = roomRect(g, reveal);
+    ctx.strokeStyle = "#facc15"; ctx.lineWidth = 5; ctx.strokeRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6);
+    pill(r.x + r.w / 2, r.y + r.h - 18, "STREAMER HERE", "#facc15", "#1a1020");
+  }
+  // exit door on the outer wall of the exit room
+  if (s.exit_room) {
+    const r = roomRect(g, s.exit_room), dh = r.h * ((s.door || [0.27, 0.4])[1]);
+    ctx.fillStyle = "#6ee7a8"; ctx.fillRect(g.x + g.w - 3, r.y + r.h / 2 - dh / 2, 8, dh);
+    ctx.save(); ctx.font = "bold 12px ui-monospace, monospace"; ctx.fillStyle = "#6ee7a8";
+    ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.fillText("EXIT", g.x + g.w - 8, r.y + r.h / 2 - dh / 2 - 10); ctx.restore();
+  }
+  const unit = Math.min(g.w / g.n, g.h / g.n);
+  (s.digits || []).forEach(d => drawKey(g.x + d.x * g.w, g.y + d.y * g.h, unit * 0.11));
+  (s.angels || []).forEach(a => {
+    const p = angelPos(a.id, now) || a;
+    drawAngel(g.x + p.x * g.w, g.y + p.y * g.h, unit * 0.085, a);
+  });
+  drawLegend(g);
+  if (s.phase === "intro") banner("The round starts soon...", "#a78bfa");
+  else if (s.phase === "won") banner("THE STREAMER ESCAPED", "#6ee7a8", "Better luck next round, chat.");
+  else if (s.phase === "lost") banner("THE ANGELS GOT THEM", "#fb7185", "Chat wins this round!");
+  else if (s.phase === "final") topNote("FINAL BLACKOUT - the streamer is running for the exit!");
+  requestAnimationFrame(draw);
+}
+
+function drawWalls(g, s) {
+  const cw = g.w / g.n, ch = g.h / g.n;
+  const [dx, dy] = s.door || [0.27, 0.4];
+  ctx.strokeStyle = "#7a6266"; ctx.lineWidth = 4; ctx.lineCap = "butt";
+  ctx.beginPath();
+  for (let c = 1; c < g.n; c++) {                    // vertical walls with a doorway per row
+    const x = g.x + c * cw;
+    for (let r = 0; r < g.n; r++) {
+      const y0 = g.y + r * ch, mid = y0 + ch / 2, half = ch * dy / 2;
+      ctx.moveTo(x, y0); ctx.lineTo(x, mid - half); ctx.moveTo(x, mid + half); ctx.lineTo(x, y0 + ch);
+    }
+  }
+  for (let r = 1; r < g.n; r++) {                    // horizontal walls with a doorway per column
+    const y = g.y + r * ch;
+    for (let c = 0; c < g.n; c++) {
+      const x0 = g.x + c * cw, mid = x0 + cw / 2, half = cw * dx / 2;
+      ctx.moveTo(x0, y); ctx.lineTo(mid - half, y); ctx.moveTo(mid + half, y); ctx.lineTo(x0 + cw, y);
+    }
+  }
+  ctx.stroke();
+  ctx.lineWidth = 6; ctx.strokeRect(g.x, g.y, g.w, g.h);
+}
+
+function pill(x, y, text, bg, fg) {
+  ctx.save();
+  ctx.font = "bold 13px ui-monospace, monospace";
+  const w = ctx.measureText(text).width + 14;
+  ctx.fillStyle = bg; ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 10, w, 20, 9); else ctx.rect(x - w / 2, y - 10, w, 20);
+  ctx.fill();
+  ctx.fillStyle = fg; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, x, y + 1);
+  ctx.restore();
+}
+
+function banner(title, color, sub) {
+  ctx.save();
+  ctx.fillStyle = "rgba(8,7,14,0.72)"; ctx.fillRect(0, canvas.height / 2 - 70, canvas.width, 140);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = color; ctx.font = "bold 44px ui-monospace, Menlo, monospace";
+  ctx.fillText(title, canvas.width / 2, canvas.height / 2 - (sub ? 16 : 0));
+  if (sub) { ctx.fillStyle = "#e2deff"; ctx.font = "20px ui-monospace, monospace"; ctx.fillText(sub, canvas.width / 2, canvas.height / 2 + 30); }
+  ctx.restore();
+}
+
+function topNote(text) {
+  ctx.save(); ctx.font = "bold 16px ui-monospace, monospace"; ctx.fillStyle = "#fb7185";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, canvas.width / 2, 12); ctx.restore();
+}
+
+// -- read-only connection (this page never sends anything) -------------------------------------
+function connect() {
+  const ws = new WebSocket((location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/ws/viewer");
+  ws.onopen = () => { $("conn").textContent = "live"; };
+  ws.onmessage = e => { try { onSnapshot(JSON.parse(e.data)); } catch (err) { /* ignore a bad frame */ } };
+  ws.onclose = () => { $("conn").textContent = "reconnecting..."; setTimeout(connect, 1500); };
+}
+connect();
+requestAnimationFrame(draw);
+</script></body></html>

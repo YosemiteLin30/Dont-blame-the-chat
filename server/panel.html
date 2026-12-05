@@ -18,6 +18,10 @@
   ul { list-style:none; margin:0; padding:0; max-height:260px; overflow:auto; }
   li { padding:2px 0; border-bottom:1px solid #221e40; }
   #conn { font-size:12px; }
+  .cmd { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px; }
+  .cmd button { margin:0; min-width:120px; }
+  .cmd input { width:58px; font:inherit; color:var(--text); background:#0b0a16; border:1px solid var(--line); border-radius:6px; padding:7px 6px; }
+  .cmd .hint { font-size:12px; color:var(--dim); }
 </style></head>
 <body><main>
 <h1>Don't Blame the Chat, Blame the Game <span id="conn" class="dim">connecting...</span></h1>
@@ -26,6 +30,7 @@
   <div class="row"><span>Time</span><b id="elapsed">-</b></div>
   <div class="row"><span>Player room</span><b id="room">-</b></div>
   <div class="row"><span>Digits found</span><b id="digits">-</b></div>
+  <div class="row"><span>!move uses left</span><b id="moves">-</b></div>
   <div class="row"><span>Angels</span><span id="angels" class="dim">-</span></div>
   <p><button id="restart" class="quiet" type="button">New game</button></p>
 </section>
@@ -34,29 +39,55 @@
   <p class="dim" style="margin:6px 0 0">Active: <span id="effects">none</span></p>
 </section>
 <section class="card" style="grid-column:1/-1"><h2>Event log</h2><ul id="log"></ul></section>
+<p class="dim" style="grid-column:1/-1;margin:0;font-size:12px">This panel is for the streamer only (it shows the player's room). Put <a style="color:var(--acc)" href="/viewer">/viewer</a> on stream instead.</p>
 </main>
 <script>
-const NAMES = ["lock", "shuffle", "blackout", "chaos", "speed"];
+// name, room inputs (labels), hint
+const CMDS = [
+  ["lock", ["room"], "room optional (random)"],
+  ["shuffle", [], ""],
+  ["swap", ["A", "B"], "two different rooms"],
+  ["move", ["B"], "move a key to room B"],
+  ["blackout", [], ""],
+  ["chaos", [], ""],
+  ["speed", [], ""],
+];
 const $ = id => document.getElementById(id);
 let ws, state = {};
-NAMES.forEach(n => {
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+CMDS.forEach(([n, inputs, hint]) => {
+  const row = document.createElement("div"); row.className = "cmd";
   const b = document.createElement("button");
   b.type = "button"; b.id = "btn-" + n; b.textContent = "!" + n;
-  b.onclick = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({cmd: n}));
-  $("cmds").appendChild(b);
+  row.appendChild(b);
+  const fields = inputs.map((label, i) => {
+    const f = document.createElement("input");
+    f.type = "number"; f.min = "1"; f.step = "1"; f.placeholder = label;
+    f.id = "arg-" + n + "-" + i; f.setAttribute("aria-label", "!" + n + " " + label);
+    row.appendChild(f); return f;
+  });
+  if (hint) { const h = document.createElement("span"); h.className = "hint"; h.textContent = hint; row.appendChild(h); }
+  b.onclick = () => {
+    const args = fields.map(f => f.value.trim()).filter(v => v !== "").map(Number);
+    if (fields.length && n !== "lock" && args.length < fields.length) { fields[args.length].focus(); return; }
+    send(args.length ? {cmd: n, args} : {cmd: n});
+  };
+  $("cmds").appendChild(row);
 });
-$("restart").onclick = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({cmd: "restart"}));
+$("restart").onclick = () => send({cmd: "restart"});
 function render(s) {
   state = s;
   $("phase").textContent = s.phase;
   $("elapsed").textContent = (s.elapsed ?? 0) + " s";
   $("room").textContent = s.player_room ?? "-";
   $("digits").textContent = (s.digits_found ?? 0) + " / " + (s.digits_total ?? 3);
+  $("moves").textContent = s.move_uses_left ?? "-";
   $("angels").textContent = (s.angels || []).map(a => "#" + a.id + " room " + a.room + " " + a.state).join(" | ") || "-";
-  NAMES.forEach(n => {
+  CMDS.forEach(([n]) => {
     const cd = (s.cooldowns || {})[n] || 0;
-    $("btn-" + n).textContent = "!" + n + (cd > 0 ? " (" + Math.ceil(cd) + "s)" : "");
-    $("btn-" + n).disabled = cd > 0;
+    const usedUp = n === "move" && s.move_uses_left === 0;
+    $("btn-" + n).textContent = "!" + n + (cd > 0 ? " (" + Math.ceil(cd) + "s)" : usedUp ? " (used up)" : "");
+    $("btn-" + n).disabled = cd > 0 || usedUp;
   });
   $("effects").textContent = (s.effects || []).map(e => e.name + " " + e.left + "s").join(", ") || "none";
   $("log").replaceChildren(...(s.log || []).map(l => {

@@ -8,7 +8,8 @@ pip install -r requirements.txt
 python main.py --sim-chat            # no Twitch needed: fake chat sends random commands
 python main.py --channel yourchannel # read a real Twitch chat
 ```
-- Control panel: http://127.0.0.1:8000/ (live state, cooldowns, event log, and buttons to trigger events by hand).
+- Control panel (streamer only, it shows your room): http://127.0.0.1:8000/ (live state, cooldowns, event log, and buttons with room-number inputs to trigger events by hand).
+- Stream page for viewers: http://127.0.0.1:8000/viewer (see "Stream page (OBS)" below). Put this page on stream, not the Pygame window or the control panel.
 - Reading Twitch chat needs the environment variable `TWITCH_TOKEN=oauth:xxxx` (a token for your account or a bot account). Without it the game and panel still work. Never commit the token to the repository.
 - Options: `--host --port --seed --db`.
 
@@ -19,21 +20,38 @@ When the game opens, a short “How to Play” screen appears. Press Enter or Sp
 
 ## Rules
 - Three Angels hunt you in the dark along the shortest path through the room graph. They freeze while your flashlight beam hits them with a clear line of sight.
-- Digits are hidden in the corners of different rooms; press E next to one to pick it up.
+- Digits (keys) are hidden in the corners of different rooms; press E next to one to pick it up.
 - Once all three digits are found, the Angels move 30% faster and the beam narrows. Approach the exit to unlock it and start the final blackout automatically: the flashlight is off, the Angels move freely, and the exit doorway opens. Move through the doorway and out of the maze before they catch you.
-- Chat commands (cooldowns are shared by all viewers):
+- Chat commands (cooldowns are shared by all viewers; a failed command costs no cooldown and no use):
 
-| Command | Effect | Cooldown |
-|---|---|---|
-| `!lock` / `!lock 4` | Seal a room for 2 seconds | 10 s |
-| `!shuffle` | Shuffle the rooms (objects and Angels move with their room) | 20 s |
-| `!blackout` | Flashlight off for 3 seconds | 5 s |
-| `!chaos` | Blackout plus shuffle | 30 s |
-| `!speed` | Angels 30% faster for 8 seconds | 20 s |
+| Command | Effect | Cooldown | Uses |
+|---|---|---|---|
+| `!lock` / `!lock 4` | Seal a room for 2 seconds (random room without a number) | 10 s | unlimited |
+| `!shuffle` | Shuffle the contents of ALL rooms, the player's room included | 20 s | unlimited |
+| `!swap A B` | Swap the contents of rooms A and B (player, Angels, keys and locks) | 10 s | unlimited |
+| `!move B` | Teleport a random remaining key to room B | 15 s | 3 per round, shared by all of chat |
+| `!blackout` | Flashlight off for 3 seconds | 5 s | unlimited |
+| `!chaos` | Blackout plus shuffle | 30 s | unlimited |
+| `!speed` | Angels 30% faster for 8 seconds | 20 s | unlimited |
 
-Each viewer also has a personal 3-second cooldown to stop spam. All numbers live in `data/config.json`, and the room layout in `data/layout.json`.
+`!swap` needs two different existing room numbers (the player's room is allowed). `!move B` fails when B is not a room, B is the player's current room, B already holds a key, no keys are left, or the 3 uses are spent. Malformed commands (`!swap 3`, `!move x`) are ignored.
 
-Where the design document is silent, these choices were made (change them in the code or config): shuffling never moves the player's own room; `!lock` never locks the player's room or a doorway right next to the player; blackout lasts 3 seconds; `!speed` lasts 8 seconds; during the final blackout chat can still use lock, shuffle and speed.
+Each viewer also has a personal 3-second cooldown to stop spam. All numbers live in `data/config.json` (`events.swap.cooldown`, `events.move.cooldown`, `events.move.max_uses`, `viewer.reveal_interval`, `viewer.reveal_duration`), and the room layout in `data/layout.json`.
+
+### Moving rooms
+Walls and doors never move; only the contents of rooms move. Shuffle, chaos and swap all use one room mapping:
+- Everything keeps its position inside its room: the player (in every phase, also the final blackout), Angels, untaken keys, and locks (a locked room stays locked, with the same time left, at its new place).
+- Shuffle never leaves every room in place.
+- If the player stood in a doorway and lands where that side is an outer wall, they are pushed toward the room centre until they are free, so they can never be stuck in a wall.
+- If a moved lock seals the doorway the player is standing in, the player cannot move until that lock expires (on purpose). The flashlight still works from inside the seal and still freezes Angels.
+
+Other choices (change them in the code or config): `!lock` never locks the player's room or a doorway right next to the player; blackout lasts 3 seconds; `!speed` lasts 8 seconds; during the final blackout chat can still use lock, shuffle, swap and speed.
+
+## Stream page (OBS)
+The stream should show only `http://127.0.0.1:8000/viewer`: the 4x4 map with large room numbers (for `!swap`, `!move`, `!lock`), the Angels coloured by state, the keys, locked rooms with their timers, the command list with syntax, cooldowns and `!move` uses left. It never receives the player's position: the server filters the data (`Game.viewer_snapshot()`) and sends it over a separate read-only WebSocket (`/ws/viewer`) that ignores everything the page sends.
+- Every 5 seconds of game time the player's ROOM NUMBER is revealed for 2 seconds (`viewer.reveal_interval` / `viewer.reveal_duration`). Nothing is revealed on the intro screen; after a round the page shows the result.
+- In OBS: Sources -> + -> Browser. URL `http://127.0.0.1:8000/viewer`, width 1280, height 720 (the page is a fixed 1280x720 stage). Leave "Shutdown source when not visible" off so it stays connected. If OBS runs on another PC, start the game with `--host 0.0.0.0` and use the game PC's address; note that this also opens the control panel (`/`, no password) to your local network, and keep that panel off stream.
+- Opened in a normal browser window, the page scales itself to fit.
 
 ## Project structure
 | File | Contents |
@@ -45,7 +63,7 @@ Where the design document is silent, these choices were made (change them in the
 | `game/render.py` | Pygame rendering and HUD |
 | `game/db.py` | SQLite: one record per round, plus an event log |
 | `chat/` | Command parsing, TwitchIO bot, fake chat |
-| `server/` | FastAPI control panel (WebSockets) and the bridge to the game loop |
+| `server/` | FastAPI control panel (`panel.html`, streamer only), stream page (`viewer.html`), WebSockets and the bridge to the game loop |
 | `data/` | `config.json`, `layout.json`, and `sessions.db` (created at run time) |
 | `main.py` | Starts the game, the panel and the bot |
 
@@ -53,9 +71,10 @@ Where the design document is silent, these choices were made (change them in the
 ```
 python -m pytest
 ```
-25 tests cover geometry and pathfinding; Angel freezing, hunting, doorway crossing and locked rooms; code ordering; digit pickup and code entry; win and lose; every event and its cooldown; the database; chat parsing; the panel API and WebSocket; and drawing every game phase.
+60 tests (run with `SDL_VIDEODRIVER=dummy` on a machine without a display) cover geometry and pathfinding; Angel freezing, hunting, doorway crossing and locked rooms; digit pickup and the exit unlock; win and lose; every event and its cooldown; room mapping (shuffle, chaos, swap) incl. the player's room, locks moving with rooms, the softlock push-out and being stuck in a moved seal; `!move` uses and failures; the database; chat parsing; the panel API and WebSocket with room arguments; the viewer snapshot (no player position, reveal timing) and the read-only viewer WebSocket; and drawing every game phase and the 4x4 HUD.
 
 ## Known limitations
 - The TwitchIO bot has not been tested against a live channel. Only bot construction and command handling are tested, so try it on your own channel first.
 - The bot only reads chat and never replies; results appear on the game screen and the control panel.
 - Graphics are simple shapes drawn in code, with no art assets.
+- The stream page shows the Angels live, and hunting Angels walk toward the player, so attentive viewers can still guess the player's area between reveals; a key vanishing from the map also shows where the player just was.

@@ -1,5 +1,5 @@
 """Chat events: shared cooldowns, durations and their effects on the game."""
-COMMANDS = ("lock", "shuffle", "blackout", "chaos", "speed")
+COMMANDS = ("lock", "shuffle", "swap", "move", "blackout", "chaos", "speed")
 
 
 class EventSystem:
@@ -10,6 +10,8 @@ class EventSystem:
         self.blackout_left = 0.0
         self.speed_left = 0.0
         self.shuffle_left = 0.0     # only for the "active effects" display
+        self.move_max_uses = game.cfg["events"]["move"]["max_uses"]
+        self.move_uses_left = self.move_max_uses    # shared by all of chat, reset every round
 
     def update(self, dt):
         for name in self.cooldown:
@@ -48,6 +50,10 @@ class EventSystem:
             ok, msg = self._lock(arg, cfg["duration"])
         elif name == "shuffle":
             ok, msg = self._shuffle(cfg["duration"])
+        elif name == "swap":
+            ok, msg = self._swap(arg)
+        elif name == "move":
+            ok, msg = self._move(arg)
         elif name == "blackout":
             ok, msg = self._blackout(cfg["duration"])
         elif name == "chaos":
@@ -82,6 +88,39 @@ class EventSystem:
         self.shuffle_left = duration
         return True, "The rooms were shuffled"
 
+    def _swap(self, arg):
+        L = self.game.layout
+        try:
+            a, b = arg
+        except (TypeError, ValueError):
+            return False, "Usage: !swap A B"
+        if not (_is_room(L, a) and _is_room(L, b)):
+            return False, "No such room."
+        if a == b:
+            return False, "Pick two different rooms."
+        self.game.swap_rooms(a, b)
+        return True, f"Rooms {a} and {b} were swapped"
+
+    def _move(self, arg):
+        g, L = self.game, self.game.layout
+        if self.move_uses_left <= 0:
+            return False, "!move is used up for this round."
+        if not _is_room(L, arg):
+            return False, "Usage: !move B (an existing room)"
+        untaken = [d for d in g.digits if not d.taken]
+        if not untaken:
+            return False, "No keys left to move."
+        if any(d.room == arg for d in untaken):
+            return False, f"Room {arg} already holds a key."
+        if arg == g.player_room():
+            return False, f"Cannot move a key to room {arg} right now."   # do not reveal why
+        digit = g.rng.choice(untaken)
+        ox, oy = L.origin(arg)
+        fx, fy = g.rng.choice(L.digit_spawns)
+        digit.x, digit.y, digit.room = ox + fx * L.rw, oy + fy * L.rh, arg
+        self.move_uses_left -= 1
+        return True, f"A key was moved to room {arg} ({self.move_uses_left}/{self.move_max_uses} left)"
+
     def _blackout(self, duration):
         if not self.game.light_possible():
             return False, "The light is already out."
@@ -94,6 +133,10 @@ class EventSystem:
         self.game.shuffle_rooms()
         self.shuffle_left = duration
         return True, "CHAOS: blackout and room shuffle"
+
+
+def _is_room(layout, value):
+    return isinstance(value, int) and not isinstance(value, bool) and value in layout.rooms
 
 
 def _near(player, rect, dist):

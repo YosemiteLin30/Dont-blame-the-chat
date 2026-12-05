@@ -1,5 +1,7 @@
 import math
 
+import pytest
+
 from game.angel import AngelState
 from game.world import Digit, Game, Phase
 
@@ -133,18 +135,25 @@ def test_player_collides_with_walls(game):
 
 
 def test_shuffle_moves_objects_with_their_rooms(game):
+    """All contents move with their room and keep their offset; the player's room moves too."""
     L = game.layout
     far_angels(game)
-    before = [(a.x - L.origin(L.room_of(a.x, a.y))[0], a.y - L.origin(L.room_of(a.x, a.y))[1]) for a in game.angels]
-    rooms_before = [L.room_of(a.x, a.y) for a in game.angels]
-    player_before = (game.player.x, game.player.y)
-    assert game.shuffle_rooms()
-    after = [(a.x - L.origin(L.room_of(a.x, a.y))[0], a.y - L.origin(L.room_of(a.x, a.y))[1]) for a in game.angels]
-    assert after == before                              # same place inside the (new) room
-    assert [L.room_of(a.x, a.y) for a in game.angels] != rooms_before
-    assert (game.player.x, game.player.y) == player_before and game.player_room() == L.start_room
-    for d in game.digits:
-        assert d.room == L.room_of(d.x, d.y)
+
+    def offset(x, y):
+        ox, oy = L.origin(L.room_of(x, y))
+        return x - ox, y - oy
+
+    angels_before = [(L.room_of(a.x, a.y), offset(a.x, a.y)) for a in game.angels]
+    digits_before = [(d.room, offset(d.x, d.y)) for d in game.digits]
+    player_before = (game.player_room(), offset(game.player.x, game.player.y))
+    mapping = game.shuffle_rooms()
+    assert mapping and any(mapping[r] != r for r in L.rooms)
+    for a, (room, off) in zip(game.angels, angels_before):
+        assert L.room_of(a.x, a.y) == mapping[room] and offset(a.x, a.y) == pytest.approx(off)
+    for d, (room, off) in zip(game.digits, digits_before):
+        assert d.room == mapping[room] == L.room_of(d.x, d.y) and offset(d.x, d.y) == pytest.approx(off)
+    assert game.player_room() == mapping[player_before[0]]
+    assert offset(game.player.x, game.player.y) == pytest.approx(player_before[1])
 
 
 def test_lock_rules_and_cooldowns(game):

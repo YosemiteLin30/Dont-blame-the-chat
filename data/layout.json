@@ -4,7 +4,7 @@
   "room_h": 162,
   "wall": 8,
   "door_w": 64,
-  "hud_h": 112,
+  "hud_h": 152,
   "start_room": 6,
   "exit_room": 12,
   "angel_spawn_rooms": [
