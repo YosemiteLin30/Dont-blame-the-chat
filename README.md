@@ -14,7 +14,9 @@ python main.py --channel yourchannel # read a real Twitch chat
 - Options: `--host --port --seed --db`.
 
 ## Controls
-WASD to move, mouse to aim the flashlight (about 60 degrees), E to pick up a nearby digit, R to restart, Esc to quit. After collecting all three digits, approach the exit to unlock it automatically.
+WASD to move, mouse to aim the flashlight (about 60 degrees), E to pick up a nearby digit, R to restart, F11 to switch fullscreen on and off, Esc to quit. After collecting all three digits, approach the exit to unlock it automatically.
+
+The window can be resized by dragging its edge. The picture keeps its aspect ratio, with black bars where the window shape differs.
 
 When the game opens, a short “How to Play” screen appears. Press Enter or Space to start.
 
@@ -47,6 +49,18 @@ Walls and doors never move; only the contents of rooms move. Shuffle, chaos and 
 
 Other choices (change them in the code or config): `!lock` never locks the player's room or a doorway right next to the player; blackout lasts 3 seconds; `!speed` lasts 8 seconds; during the final blackout chat can still use lock, shuffle, swap and speed.
 
+## Window size and scaling
+The game always runs at the same logical size, 960x800 pixels (the map plus the HUD). That picture is scaled to the window, so a bigger window changes nothing in the gameplay. Room sizes, speeds, the flashlight and every distance stay the same. Scaling uses nearest neighbour, so pixels stay sharp. The mouse position is converted back to logical pixels before the flashlight aims, so aiming is exact at any size and in fullscreen.
+
+`data/config.json` has a `display` section (if it is missing, the defaults below are used):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `display.scale` | `"auto"` | `"auto"` picks the largest scale (a multiple of 0.05, at least 1.0) at which the whole window fits on the desktop: at most 95 % of the desktop width, and the desktop height minus 120 px for the title bar and the taskbar. On a 2560x1440 monitor this is 1.65, a 1584x1320 window. A number such as `1.5` sets a fixed scale. |
+| `display.fullscreen` | `false` | `true` starts in fullscreen (desktop resolution, black bars at the sides). F11 still switches back to the window. |
+
+The window opens centred on the screen. On Windows the game marks itself as DPI-aware, so Windows display scaling (125 % / 150 %) does not stretch and blur the window a second time. The window size is in real screen pixels.
+
 ## Stream page (OBS)
 The stream should show only `http://127.0.0.1:8000/viewer`: the 4x4 map with large room numbers (for `!swap`, `!move`, `!lock`), the Angels coloured by state, the keys, locked rooms with their timers, the command list with syntax, cooldowns and `!move` uses left. It never receives the player's position: the server filters the data (`Game.viewer_snapshot()`) and sends it over a separate read-only WebSocket (`/ws/viewer`) that ignores everything the page sends.
 - Every 5 seconds of game time the player's ROOM NUMBER is revealed for 2 seconds (`viewer.reveal_interval` / `viewer.reveal_duration`). Nothing is revealed on the intro screen; after a round the page shows the result.
@@ -60,7 +74,8 @@ The stream should show only `http://127.0.0.1:8000/viewer`: the 4x4 map with lar
 | `game/angel.py` | Angel state machine: HUNT / FROZEN / BLOCKED |
 | `game/pathfinding.py` | Breadth-first shortest path over the room graph |
 | `game/events.py` | Chat events, cooldowns and durations |
-| `game/render.py` | Pygame rendering and HUD |
+| `game/render.py` | Pygame rendering and HUD, drawn on a fixed logical canvas |
+| `game/display.py` | Window: scaling the canvas to the window, mouse mapping, auto scale, F11 fullscreen, Windows DPI awareness |
 | `game/db.py` | SQLite: one record per round, plus an event log |
 | `chat/` | Command parsing, TwitchIO bot, fake chat |
 | `server/` | FastAPI control panel (`panel.html`, streamer only), stream page (`viewer.html`), WebSockets and the bridge to the game loop |
@@ -71,7 +86,7 @@ The stream should show only `http://127.0.0.1:8000/viewer`: the 4x4 map with lar
 ```
 python -m pytest
 ```
-60 tests (run with `SDL_VIDEODRIVER=dummy` on a machine without a display) cover geometry and pathfinding; Angel freezing, hunting, doorway crossing and locked rooms; digit pickup and the exit unlock; win and lose; every event and its cooldown; room mapping (shuffle, chaos, swap) incl. the player's room, locks moving with rooms, the softlock push-out and being stuck in a moved seal; `!move` uses and failures; the database; chat parsing; the panel API and WebSocket with room arguments; the viewer snapshot (no player position, reveal timing) and the read-only viewer WebSocket; and drawing every game phase and the 4x4 HUD.
+95 tests (run with `SDL_VIDEODRIVER=dummy` on a machine without a display) cover geometry and pathfinding; Angel freezing, hunting, doorway crossing and locked rooms; digit pickup and the exit unlock; win and lose; every event and its cooldown; room mapping (shuffle, chaos, swap) incl. the player's room, locks moving with rooms, the softlock push-out and being stuck in a moved seal; `!move` uses and failures; the database; chat parsing; the panel API and WebSocket with room arguments; the viewer snapshot (no player position, reveal timing) and the read-only viewer WebSocket; drawing every game phase and the 4x4 HUD; and the window scaling (auto scale, fit rect, mouse mapping and aim at any window size, presenting the canvas, F11, `display` config defaults, DPI setup).
 
 ## Known limitations
 - The TwitchIO bot has not been tested against a live channel. Only bot construction and command handling are tested, so try it on your own channel first.
