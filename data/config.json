@@ -14,6 +14,7 @@
     "speed":    {"cooldown": 20, "duration": 8}
   },
   "viewer": {"reveal_interval": 5, "reveal_duration": 2},
+  "display": {"scale": "auto", "fullscreen": false},
   "chat": {
     "per_user_cooldown": 3,
     "global_cooldown": 1,

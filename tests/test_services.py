@@ -82,12 +82,12 @@ def test_panel_api_and_websocket(tmp_path):
 def test_renderer_draws_every_phase(game, tmp_path):
     pygame.init()
     L = game.layout
-    screen = pygame.display.set_mode((L.width, L.height + L.hud_h))
-    r = Renderer(game, screen)
+    pygame.display.set_mode((L.width, L.height + L.hud_h))
+    r = Renderer(game)
     game.events.trigger("lock")
     game.collected = [4]
     for phase in (Phase.PLAYING, Phase.FINAL, Phase.WON, Phase.LOST):
         game.phase = phase
         r.draw()
-    assert screen.get_at((20, 20)) is not None
-    pygame.image.save(screen, tmp_path / "frame.png")
+    assert r.canvas.get_at((20, 20)) is not None
+    pygame.image.save(r.canvas, tmp_path / "frame.png")

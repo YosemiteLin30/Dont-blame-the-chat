@@ -21,9 +21,17 @@ COMMAND_HELP = {"lock": "Lock a room for 2s", "shuffle": "Shuffle all rooms", "s
 
 
 class Renderer:
-    def __init__(self, game, screen):
-        self.game, self.screen = game, screen
+    """Draws every frame onto an off-screen canvas of the logical size.
+
+    The canvas is never the window: `present()` (game/display.py) scales it to the window.
+    """
+
+    def __init__(self, game):
+        self.game = game
         self.L = game.layout
+        self.logical_size = (self.L.width, self.L.height + self.L.hud_h)
+        self.canvas = pygame.Surface(self.logical_size)
+        self.screen = self.canvas          # every _draw_* method draws here
         self.font = pygame.font.Font(None, 22)
         self.small = pygame.font.Font(None, 18)
         self.big = pygame.font.Font(None, 56)
@@ -80,9 +88,10 @@ class Renderer:
             ("4", "After all digits are found, reach the exit and run out."),
             ("CHAT", "Twitch chat can sabotage you with !lock, !shuffle, !swap,"),
             ("", "!move, !blackout, !chaos and !speed. Your room can move too!"),
+            ("KEYS", "F11 toggles fullscreen. Drag the window edge to resize. Esc quits."),
         )
         for i, (label, text) in enumerate(lines):
-            y = cy - 125 + i * 44
+            y = cy - 125 + i * 38
             color = ORANGE if label.isdigit() else ACCENT
             if label:
                 self._text(self.font, f"{label}. " if label.isdigit() else f"{label}: ", (130, y), color)

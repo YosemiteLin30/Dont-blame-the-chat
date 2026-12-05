@@ -240,8 +240,8 @@ def test_renderer_light_polygon_ignores_seal_the_player_is_stuck_in(game):
     L = game.layout
     park_angels(game)
     pygame.init()
-    screen = pygame.display.set_mode((L.width, L.height + L.hud_h))
-    r = Renderer(game, screen)
+    pygame.display.set_mode((L.width, L.height + L.hud_h))
+    r = Renderer(game)
     p = game.player
     p.x, p.y, p.facing = 2 * L.rw - 3, L.center(5)[1], math.pi
     game.events.trigger("lock", 4)

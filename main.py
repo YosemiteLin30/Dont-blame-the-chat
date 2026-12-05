@@ -6,10 +6,10 @@
 
 Stream page for OBS (never shows the player's position): http://127.0.0.1:8000/viewer
 
-Controls: WASD move, mouse aims the flashlight, E interact / pick up, R restart, Esc quit.
+Controls: WASD move, mouse aims the flashlight, E interact / pick up, R restart,
+F11 fullscreen on / off, Esc quit. The window can be resized (the picture keeps its aspect ratio).
 """
 import argparse
-import math
 import threading
 import time
 from pathlib import Path
@@ -19,6 +19,7 @@ import pygame
 from chat.commands import format_command
 from game.config import DATA_DIR, load
 from game.db import SessionDB
+from game.display import Display, display_settings, enable_dpi_awareness
 from game.render import Renderer
 from game.world import Game, Phase
 from server.bridge import GameBridge
@@ -82,11 +83,11 @@ def main(argv=None):
         bridge=bridge, host=args.host, port=args.port, db_path=args.db,
         channel=args.channel, sim_chat=args.sim_chat, n_rooms=len(game.layout.rooms))).start()
 
+    enable_dpi_awareness()              # Windows: no second (blurry) stretch by display scaling
     pygame.init()
-    L = game.layout
-    screen = pygame.display.set_mode((L.width, L.height + L.hud_h))
-    pygame.display.set_caption("Don't Blame the Chat, Blame the Game")
-    renderer = Renderer(game, screen)
+    renderer = Renderer(game)           # draws on a fixed logical canvas
+    scale, fullscreen = display_settings(cfg)
+    display = Display(renderer.logical_size, scale, fullscreen)
     clock, last_snap, last_viewer, running = pygame.time.Clock(), 0.0, 0.0, True
     started = False
     print(f"Control panel (streamer only): http://{args.host}:{args.port}/")
@@ -98,6 +99,8 @@ def main(argv=None):
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
+            elif display.handle_event(event):       # window resize, F11
+                pass
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     running = False
@@ -116,7 +119,7 @@ def main(argv=None):
                 bridge.set_viewer_snapshot(game.viewer_snapshot(intro=True))
                 last_viewer = time.monotonic()
             renderer.draw()
-            pygame.display.flip()
+            display.present(renderer.canvas)
             continue
         if "restart" in bridge.drain_controls():
             game.reset()
@@ -126,13 +129,13 @@ def main(argv=None):
 
         keys = pygame.key.get_pressed()
         move = (keys[pygame.K_d] - keys[pygame.K_a], keys[pygame.K_s] - keys[pygame.K_w])
-        mx, my = pygame.mouse.get_pos()
-        aim = math.atan2(my - game.player.y, mx - game.player.x)
+        # the mouse is in window pixels: map it to the logical canvas before aiming
+        aim = display.aim(pygame.mouse.get_pos(), (game.player.x, game.player.y))
         game.update(dt, move, aim)
         session.close_if_over()
 
         renderer.draw()
-        pygame.display.flip()
+        display.present(renderer.canvas)
         if time.monotonic() - last_snap > SNAPSHOT_EVERY:
             bridge.set_snapshot(game.snapshot())
             last_snap = time.monotonic()

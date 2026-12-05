@@ -182,8 +182,9 @@ def test_hud_draws_all_minimap_cells_inside_the_hud(tmp_path):
     L = g.layout
     assert L.n == 4
     pygame.init()
-    screen = pygame.display.set_mode((L.width, L.height + L.hud_h))
-    r = Renderer(g, screen)
+    pygame.display.set_mode((L.width, L.height + L.hud_h))
+    r = Renderer(g)
+    screen = r.canvas
     g.events.trigger("lock")
     g.events.trigger("move", next(rm for rm in L.rooms if rm != g.player_room()
                                   and rm not in {d.room for d in g.digits}))
