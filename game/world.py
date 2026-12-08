@@ -32,6 +32,7 @@ class Game:
         self.cfg = cfg
         self.layout = Layout(layout_data)
         self.rng = random.Random(seed)
+        self.fx_rng = random.Random(None if seed is None else seed + 1)   # cosmetic randomness only
         self.reset()
 
     def reset(self):
@@ -93,6 +94,9 @@ class Game:
         if angle_diff(math.atan2(dy, dx), p.facing) > self.beam_angle() / 2:
             return False
         return not segment_blocked((p.x, p.y), (x, y), self.walls())
+
+    def nearest_angel_distance(self):
+        return min((math.hypot(a.x - self.player.x, a.y - self.player.y) for a in self.angels), default=1e9)
 
     def angel_speed(self):
         a = self.cfg["angels"]
